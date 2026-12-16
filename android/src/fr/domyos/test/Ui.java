@@ -71,6 +71,40 @@ final class Ui {
         }
     }
 
+    /** Profil du programme : une barre par étape (largeur = durée, hauteur = résistance) et un trait « maintenant ». */
+    static final class ProgramProfile extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Program program;
+        int offset;
+        double elapsed;  // secondes depuis le début du programme
+
+        ProgramProfile(Context c) {
+            super(c);
+            setBackground(box(CHART_BG, BORDER, 8));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            if (program == null) return;
+            float pad = dp(6), w = getWidth() - 2 * pad, h = getHeight() - 2 * pad;
+            double total = program.totalSeconds(), t0 = 0;
+            for (int i = 0; i < program.steps.size(); i++) {
+                double t1 = t0 + program.steps.get(i).seconds;
+                float x0 = pad + (float) (t0 / total) * w, x1 = pad + (float) (t1 / total) * w;
+                float top = pad + h * (1 - program.resistanceAt(i, offset) / (float) Protocol.MAX_RESISTANCE);
+                boolean current = elapsed >= t0 && elapsed < t1;
+                paint.setColor(current ? RES : elapsed >= t1 ? DIM : RES_NEXT);
+                c.drawRect(x0, top, Math.max(x0 + 1, x1 - dp(1)), pad + h, paint);
+                t0 = t1;
+            }
+            float x = pad + (float) Math.min(1, elapsed / total) * w;
+            paint.setColor(TEXT);
+            c.drawRect(x - dp(1), pad, x + dp(1), pad + h, paint);
+        }
+    }
+
+    static final int RES_NEXT = 0xFF5B4677;  // étapes à venir (violet atténué)
+
     /** Graphique des 2 dernières minutes : puissance (gauche) et cadence (droite). */
     static final class LiveChart extends View {
         private final ArrayDeque<double[]> samples = new ArrayDeque<>();  // {t, watts, cadence}

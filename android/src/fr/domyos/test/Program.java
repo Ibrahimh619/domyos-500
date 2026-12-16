@@ -14,7 +14,7 @@ import java.util.List;
  * Java pur (sans Android) pour être testé par ProgramTest.
  */
 public final class Program {
-    public static final int RPM_TOLERANCE = 5;
+    public static final int RPM_TOLERANCE = 3;
 
     public static final class Step {
         public final int resistance, seconds, rpm;
@@ -76,6 +76,11 @@ public final class Program {
             if (t < 0) return i;
         }
         return -1;
+    }
+
+    /** Résistance de l'étape i avec le réglage d'intensité (décalage −/+ sur tout le programme), bornée à 1-15. */
+    public int resistanceAt(int i, int offset) {
+        return Math.max(1, Math.min(Protocol.MAX_RESISTANCE, steps.get(i).resistance + offset));
     }
 
     /** Secondes écoulées avant le début de l'étape i. */

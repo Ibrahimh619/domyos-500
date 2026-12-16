@@ -1,0 +1,9 @@
+# Nom : Endurance Cotes S5-6 40 min
+3 ; 5:00 ; 75 ; Echauffement doux
+7 ; 8:00 ; 85 ; Endurance assise
+11 ; 2:00 ; 62 ; Cote assise 1
+7 ; 8:00 ; 85 ; Endurance assise
+11 ; 2:00 ; 62 ; Cote assise 2
+7 ; 8:00 ; 85 ; Endurance assise
+11 ; 2:00 ; 62 ; Cote assise 3
+2 ; 5:00 ; 60 ; Retour au calme

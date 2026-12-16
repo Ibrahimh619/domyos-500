@@ -1,0 +1,16 @@
+# Nom : Force Jambes Progression 45 min
+3 ; 8:00 ; 75 ; Echauffement
+6 ; 2:00 ; 80 ; Activation progressive
+11 ; 3:00 ; 60 ; Force 1
+4 ; 2:00 ; 75 ; Recup 1
+11 ; 3:00 ; 60 ; Force 2
+4 ; 2:00 ; 75 ; Recup 2
+12 ; 3:00 ; 58 ; Force 3
+4 ; 2:00 ; 75 ; Recup 3
+12 ; 3:00 ; 58 ; Force 4
+4 ; 2:00 ; 75 ; Recup 4
+12 ; 3:00 ; 58 ; Force 5
+4 ; 2:00 ; 75 ; Recup 5
+13 ; 3:00 ; 55 ; Force max 6
+4 ; 2:00 ; 75 ; Recup 6
+2 ; 5:00 ; 60 ; Retour au calme

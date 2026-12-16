@@ -24,8 +24,9 @@ public class ProgramTest {
         check(p.totalSeconds() == 135, "total");
         check(p.stepAt(0) == 0 && p.stepAt(59) == 0 && p.stepAt(60) == 1 && p.stepAt(134) == 2 && p.stepAt(135) == -1, "stepAt");
         check(p.stepStart(2) == 105, "stepStart");
-        check(Program.hint(90, 80) == 1 && Program.hint(90, 96) == -1 && Program.hint(90, 94) == 0
-              && Program.hint(0, 30) == 0, "hint");
+        check(Program.hint(90, 86) == 1 && Program.hint(90, 87) == 0 && Program.hint(90, 93) == 0
+              && Program.hint(90, 94) == -1 && Program.hint(0, 30) == 0, "hint ±3");
+        check(p.resistanceAt(0, 2) == 5 && p.resistanceAt(2, 9) == 15 && p.resistanceAt(0, -9) == 1, "intensité");
         check(Program.mmss(65).equals("1:05"), "mmss");
         check(fails("16;1:00;80") && fails("5;0;80") && fails("5;1:00") && fails("x;1:00;80") && fails("# vide"), "erreurs");
         check(Program.parse("```text\n# Nom : IA\n5;1:00;80\n```").name.equals("IA"), "bloc ``` d'une IA");

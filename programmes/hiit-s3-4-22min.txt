@@ -1,0 +1,28 @@
+# Nom : HIIT S3-4 22 min
+3 ; 4:00 ; 75 ; Echauffement
+6 ; 2:00 ; 85 ; Mise en jambes
+12 ; 0:30 ; 95 ; Sprint 1
+4 ; 0:30 ; 70 ; Recup 1
+12 ; 0:30 ; 95 ; Sprint 2
+4 ; 0:30 ; 70 ; Recup 2
+12 ; 0:30 ; 95 ; Sprint 3
+4 ; 0:30 ; 70 ; Recup 3
+12 ; 0:30 ; 95 ; Sprint 4
+4 ; 0:30 ; 70 ; Recup 4
+13 ; 0:30 ; 95 ; Sprint 5
+4 ; 0:30 ; 70 ; Recup 5
+13 ; 0:30 ; 95 ; Sprint 6
+4 ; 0:30 ; 70 ; Recup 6
+13 ; 0:30 ; 95 ; Sprint 7
+4 ; 0:30 ; 70 ; Recup 7
+13 ; 0:30 ; 95 ; Sprint 8
+4 ; 0:30 ; 70 ; Recup 8
+14 ; 0:30 ; 95 ; Sprint 9
+4 ; 0:30 ; 70 ; Recup 9
+14 ; 0:30 ; 95 ; Sprint 10
+4 ; 0:30 ; 70 ; Recup 10
+14 ; 0:30 ; 95 ; Sprint 11
+4 ; 0:30 ; 70 ; Recup 11
+14 ; 0:30 ; 95 ; Sprint 12
+4 ; 0:30 ; 70 ; Recup 12
+2 ; 4:00 ; 60 ; Retour au calme

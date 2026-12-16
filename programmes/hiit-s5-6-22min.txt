@@ -1,0 +1,28 @@
+# Nom : HIIT S5-6 22 min
+3 ; 4:00 ; 75 ; Echauffement
+6 ; 2:00 ; 85 ; Mise en jambes
+13 ; 0:30 ; 95 ; Sprint 1
+4 ; 0:30 ; 70 ; Recup 1
+13 ; 0:30 ; 95 ; Sprint 2
+4 ; 0:30 ; 70 ; Recup 2
+13 ; 0:30 ; 95 ; Sprint 3
+4 ; 0:30 ; 70 ; Recup 3
+13 ; 0:30 ; 95 ; Sprint 4
+4 ; 0:30 ; 70 ; Recup 4
+14 ; 0:30 ; 95 ; Sprint 5
+4 ; 0:30 ; 70 ; Recup 5
+14 ; 0:30 ; 95 ; Sprint 6
+4 ; 0:30 ; 70 ; Recup 6
+14 ; 0:30 ; 95 ; Sprint 7
+4 ; 0:30 ; 70 ; Recup 7
+14 ; 0:30 ; 95 ; Sprint 8
+4 ; 0:30 ; 70 ; Recup 8
+15 ; 0:30 ; 90 ; Sprint 9
+4 ; 0:30 ; 70 ; Recup 9
+15 ; 0:30 ; 90 ; Sprint 10
+4 ; 0:30 ; 70 ; Recup 10
+15 ; 0:30 ; 90 ; Sprint 11
+4 ; 0:30 ; 70 ; Recup 11
+15 ; 0:30 ; 90 ; Sprint 12
+4 ; 0:30 ; 70 ; Recup 12
+2 ; 4:00 ; 60 ; Retour au calme

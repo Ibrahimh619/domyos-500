@@ -159,7 +159,11 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(14));
         scroll.addView(root);
-        setContentView(scroll);
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.addView(scroll);
+        programView = buildProgramView();
+        frame.addView(programView);
+        setContentView(frame);
 
         // --- en-tête : titre + état de connexion ---
         LinearLayout header = hbox();
@@ -284,6 +288,9 @@ public class MainActivity extends Activity {
         addButton(progRow, "Coller", Ui.SURFACE, v -> pasteProgram());
         progBtn = addButton(progRow, "▶ Démarrer", Ui.PRIMARY, v -> toggleProgram());
         progCard.addView(progRow);
+        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(-1, -2);
+        ol.topMargin = Ui.dp(8);
+        progCard.addView(offsetRow(), ol);
 
         // --- graphique des 2 dernières minutes ---
         LinearLayout chartCard = card(root, 14);
@@ -510,10 +517,7 @@ public class MainActivity extends Activity {
         if (progStart != 0) stopProgram("Programme précédent arrêté");
         try {
             program = Program.parse(text);
-            Program.Step s = program.steps.get(0);
-            progInfo.setText(program.name + " — " + program.steps.size() + " étapes, "
-                    + Program.mmss(program.totalSeconds()) + "\n1re étape : résistance " + s.resistance
-                    + ", " + Program.mmss(s.seconds) + (s.rpm > 0 ? ", " + s.rpm + " tr/min" : ""));
+            setOffset(0);
             log("Programme chargé : " + program.name + " (" + program.steps.size() + " étapes)");
         } catch (IllegalArgumentException e) {
             program = null;
@@ -521,14 +525,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Résumé du programme chargé (carte de l'écran principal), avant le départ. */
+    private void showProgramSummary() {
+        if (program == null) return;
+        Program.Step s = program.steps.get(0);
+        progInfo.setText(program.name + " — " + program.steps.size() + " étapes, "
+                + Program.mmss(program.totalSeconds()) + "\n1re étape : résistance " + program.resistanceAt(0, progOffset)
+                + ", " + Program.mmss(s.seconds) + (s.rpm > 0 ? ", " + s.rpm + " tr/min" : ""));
+    }
+
+    /** Démarrer, ou si le programme tourne déjà : afficher son écran. */
     private void toggleProgram() {
-        if (progStart != 0) { stopProgram("Programme arrêté"); return; }
+        if (progStart != 0) { showProgramView(true); return; }
         if (program == null) { progInfo.setText("Chargez d'abord un programme (Fichier ou Coller)"); return; }
         progStart = System.currentTimeMillis();
         progStep = -1;
-        progBtn.setText("■ Arrêter");
-        progBtn.setBackground(Ui.box(Ui.DANGER, 0, 8));
-        log("PROGRAMME démarré : " + program.name);
+        progBtn.setText("Voir le programme");
+        log("PROGRAMME démarré : " + program.name + ", intensité " + offsetText());
+        showProgramView(true);
         ui.post(progTick);
     }
 
@@ -536,10 +550,159 @@ public class MainActivity extends Activity {
         progStart = 0;
         ui.removeCallbacks(progTick);
         progBtn.setText("▶ Démarrer");
-        progBtn.setBackground(Ui.box(Ui.PRIMARY, 0, 8));
         progHint.setText("");
         progInfo.setText(msg + (program != null ? " — " + program.name : ""));
+        pvStep.setText(msg);
+        pvHint.setText("");
+        pvRpm.setText("");
+        pvNext.setText("");
+        pvStopBtn.setVisibility(View.GONE);
         log("PROGRAMME : " + msg);
+    }
+
+    // --- intensité : décalage de résistance appliqué à toutes les étapes ---
+    private int progOffset;
+    private final java.util.List<TextView> offsetLabels = new java.util.ArrayList<>();
+
+    private String offsetText() { return progOffset > 0 ? "+" + progOffset : "" + progOffset; }
+
+    private void setOffset(int o) {
+        progOffset = Math.max(-(Protocol.MAX_RESISTANCE - 1), Math.min(Protocol.MAX_RESISTANCE - 1, o));
+        for (TextView l : offsetLabels) l.setText(offsetText());
+        pvProfile.offset = progOffset;
+        pvProfile.invalidate();
+        if (progStart != 0 && progStep >= 0) {  // en cours : la nouvelle résistance s'applique tout de suite
+            setTarget(program.resistanceAt(progStep, progOffset));
+            log("PROGRAMME intensité " + offsetText() + " -> résistance " + target);
+        } else {
+            showProgramSummary();
+        }
+    }
+
+    /** Ligne « Intensité  −  +1  + » (présente sur l'écran principal et sur l'écran du programme). */
+    private LinearLayout offsetRow() {
+        LinearLayout row = hbox();
+        TextView title = text("Intensité du programme\n(résistance de toutes les étapes)", 12, Ui.MUTED, false);
+        row.addView(title, weight(1, 0, 0));
+        Button minus = flatButton("−", Ui.SURFACE);
+        minus.setTextSize(22);
+        minus.setOnClickListener(v -> setOffset(progOffset - 1));
+        row.addView(minus, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(46)));
+        TextView label = text("0", 20, Ui.RES, true);
+        label.setGravity(Gravity.CENTER);
+        offsetLabels.add(label);
+        row.addView(label, new LinearLayout.LayoutParams(Ui.dp(52), -2));
+        Button plus = flatButton("+", Ui.SURFACE);
+        plus.setTextSize(22);
+        plus.setOnClickListener(v -> setOffset(progOffset + 1));
+        row.addView(plus, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(46)));
+        return row;
+    }
+
+    // --- écran dédié au programme ---
+    private View programView;
+    private TextView pvName, pvTime, pvStep, pvRes, pvStepLeft, pvHint, pvRpm, pvNext, pvLive;
+    private android.widget.ProgressBar pvStepBar;
+    private Ui.ProgramProfile pvProfile;
+    private Button pvStopBtn;
+
+    private View buildProgramView() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Ui.BG);
+        sv.setClickable(true);  // les touchers ne traversent pas vers l'écran principal
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(14));
+        sv.addView(root);
+
+        LinearLayout top = hbox();
+        Button back = flatButton("← Retour", Ui.SURFACE);
+        back.setOnClickListener(v -> showProgramView(false));
+        top.addView(back, new LinearLayout.LayoutParams(-2, -2));
+        pvName = text("", 16, Ui.TEXT, true);
+        pvName.setPadding(Ui.dp(12), 0, 0, 0);
+        top.addView(pvName, weight(1, 0, 0));
+        root.addView(top);
+
+        // progression globale
+        LinearLayout prog = card(root, 12);
+        LinearLayout ph = hbox();
+        ph.addView(text("PROGRESSION", 11, Ui.MUTED, true), weight(1, 0, 0));
+        pvTime = text("", 13, Ui.TEXT, true);
+        ph.addView(pvTime);
+        prog.addView(ph);
+        pvProfile = new Ui.ProgramProfile(this);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, Ui.dp(110));
+        pl.topMargin = Ui.dp(6);
+        prog.addView(pvProfile, pl);
+
+        // étape en cours
+        LinearLayout step = card(root, 14);
+        pvStep = text("", 15, Ui.TEXT, true);
+        step.addView(pvStep);
+        LinearLayout big = hbox();
+        LinearLayout resBox = new LinearLayout(this);
+        resBox.setOrientation(LinearLayout.VERTICAL);
+        resBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        resBox.addView(text("RÉSISTANCE", 11, Ui.MUTED, true));
+        pvRes = text("—", 48, Ui.RES, true);
+        resBox.addView(pvRes);
+        big.addView(resBox, weight(1, 0, 0));
+        LinearLayout leftBox = new LinearLayout(this);
+        leftBox.setOrientation(LinearLayout.VERTICAL);
+        leftBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        leftBox.addView(text("RESTE DANS L'ÉTAPE", 11, Ui.MUTED, true));
+        pvStepLeft = text("—", 48, Ui.TEXT, true);
+        leftBox.addView(pvStepLeft);
+        big.addView(leftBox, weight(1, 0, 0));
+        step.addView(big);
+        pvStepBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pvStepBar.setMax(1000);
+        pvStepBar.setProgressTintList(ColorStateList.valueOf(Ui.RES));
+        step.addView(pvStepBar, new LinearLayout.LayoutParams(-1, Ui.dp(10)));
+        pvNext = text("", 13, Ui.MUTED, false);
+        pvNext.setPadding(0, Ui.dp(6), 0, 0);
+        step.addView(pvNext);
+
+        // consigne de rythme
+        LinearLayout rhythm = card(root, 14);
+        rhythm.setGravity(Gravity.CENTER_HORIZONTAL);
+        rhythm.addView(text("RYTHME (±" + Program.RPM_TOLERANCE + " tr/min)", 11, Ui.MUTED, true));
+        pvHint = text("", 36, Ui.MUTED, true);
+        pvHint.setGravity(Gravity.CENTER);
+        rhythm.addView(pvHint);
+        pvRpm = text("", 18, Ui.TEXT, true);
+        pvRpm.setGravity(Gravity.CENTER);
+        rhythm.addView(pvRpm);
+
+        // intensité + valeurs en direct
+        LinearLayout inten = card(root, 12);
+        inten.addView(offsetRow());
+        pvLive = text("", 13, Ui.MUTED, false);
+        pvLive.setPadding(0, Ui.dp(8), 0, 0);
+        inten.addView(pvLive);
+
+        pvStopBtn = flatButton("■ Arrêter le programme", Ui.DANGER);
+        pvStopBtn.setOnClickListener(v -> stopProgram("Programme arrêté"));
+        root.addView(pvStopBtn, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        sv.setVisibility(View.GONE);
+        return sv;
+    }
+
+    private void showProgramView(boolean show) {
+        programView.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show && program != null) {
+            pvName.setText(program.name);
+            pvProfile.program = program;
+            pvProfile.invalidate();
+            pvStopBtn.setVisibility(progStart != 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (programView != null && programView.getVisibility() == View.VISIBLE) showProgramView(false);
+        else super.onBackPressed();
     }
 
     private void beep() {
@@ -553,39 +716,68 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (progStart == 0 || program == null) return;
-            int t = (int) ((System.currentTimeMillis() - progStart) / 1000);
+            double tExact = (System.currentTimeMillis() - progStart) / 1000.0;
+            int t = (int) tExact;
             int i = program.stepAt(t);
-            if (i < 0) { stopProgram("Programme terminé, bravo !"); beep(); return; }
+            if (i < 0) {
+                pvProfile.elapsed = program.totalSeconds();
+                pvProfile.invalidate();
+                pvTime.setText(Program.mmss(program.totalSeconds()) + " / " + Program.mmss(program.totalSeconds()));
+                stopProgram("Programme terminé, bravo !");
+                beep();
+                return;
+            }
             Program.Step s = program.steps.get(i);
+            int res = program.resistanceAt(i, progOffset);
             if (i != progStep) {
                 progStep = i;
-                setTarget(s.resistance);
-                log("PROGRAMME étape " + (i + 1) + " : résistance " + s.resistance + ", " + Program.mmss(s.seconds)
-                        + ", " + s.rpm + " tr/min " + s.label);
+                setTarget(res);
+                log("PROGRAMME étape " + (i + 1) + " : résistance " + res + " (intensité " + offsetText() + "), "
+                        + Program.mmss(s.seconds) + ", " + s.rpm + " tr/min " + s.label);
                 if (i > 0) beep();
             }
             int left = program.stepStart(i) + s.seconds - t;
             String next = i + 1 < program.steps.size()
-                    ? "Ensuite : résistance " + program.steps.get(i + 1).resistance
+                    ? "Ensuite : résistance " + program.resistanceAt(i + 1, progOffset)
                       + (program.steps.get(i + 1).rpm > 0 ? ", " + program.steps.get(i + 1).rpm + " tr/min" : "")
+                      + (program.steps.get(i + 1).label.isEmpty() ? "" : " — " + program.steps.get(i + 1).label)
                     : "Dernière étape";
-            progInfo.setText(program.name + " — étape " + (i + 1) + "/" + program.steps.size()
-                    + (s.label.isEmpty() ? "" : " : " + s.label)
-                    + "\nRésistance " + s.resistance + " · encore " + Program.mmss(left)
+            String stepTitle = "Étape " + (i + 1) + "/" + program.steps.size() + (s.label.isEmpty() ? "" : " · " + s.label);
+
+            // carte de l'écran principal
+            progInfo.setText(program.name + " — " + stepTitle + "\nRésistance " + res + " · encore " + Program.mmss(left)
                     + " · fin dans " + Program.mmss(program.totalSeconds() - t) + "\n" + next);
+            // écran du programme
+            pvTime.setText(Program.mmss(t) + " / " + Program.mmss(program.totalSeconds()));
+            pvProfile.elapsed = tExact;
+            pvProfile.invalidate();
+            pvStep.setText(stepTitle);
+            pvRes.setText("" + res);
+            pvStepLeft.setText(Program.mmss(left));
+            pvStepBar.setProgress((int) (1000 * (tExact - program.stepStart(i)) / s.seconds));
+            pvNext.setText(next);
+
             Protocol.Data d = last;
+            pvLive.setText(d == null ? "En attente des données du vélo…"
+                    : "En direct : " + d.watts() + " W · " + String.format(Locale.FRANCE, "%.1f", d.speed) + " km/h · résistance lue "
+                      + d.resistance + (d.heart > 0 ? " · " + d.heart + " bpm" : ""));
+            String hint, rpm;
+            int color;
             if (s.rpm == 0) {
-                progHint.setText("Rythme libre");
-                progHint.setTextColor(Ui.MUTED);
+                hint = "Rythme libre"; rpm = d == null ? "" : d.cadence + " tr/min"; color = Ui.MUTED;
             } else if (d == null) {
-                progHint.setText("Visez " + s.rpm + " tr/min");
-                progHint.setTextColor(Ui.MUTED);
+                hint = "Visez " + s.rpm; rpm = "tr/min"; color = Ui.MUTED;
             } else {
                 int h = Program.hint(s.rpm, d.cadence);
-                progHint.setText((h > 0 ? "▲ ACCÉLÈRE" : h < 0 ? "▼ RALENTIS" : "✔ BON RYTHME")
-                        + "\n" + d.cadence + " / " + s.rpm + " tr/min");
-                progHint.setTextColor(h > 0 ? Ui.WARN : h < 0 ? Ui.ERROR : Ui.OK);
+                hint = h > 0 ? "▲ ACCÉLÈRE" : h < 0 ? "▼ RALENTIS" : "✔ BON RYTHME";
+                rpm = d.cadence + " tr/min · objectif " + s.rpm;
+                color = h > 0 ? Ui.WARN : h < 0 ? Ui.ERROR : Ui.OK;
             }
+            progHint.setText(hint + (rpm.isEmpty() ? "" : "\n" + rpm));
+            progHint.setTextColor(color);
+            pvHint.setText(hint);
+            pvHint.setTextColor(color);
+            pvRpm.setText(rpm);
             ui.postDelayed(this, 500);
         }
     };
