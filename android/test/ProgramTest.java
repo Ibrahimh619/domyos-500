@@ -28,6 +28,9 @@ public class ProgramTest {
               && Program.hint(90, 94) == -1 && Program.hint(0, 30) == 0, "hint ±3");
         check(p.resistanceAt(0, 2) == 5 && p.resistanceAt(2, 9) == 15 && p.resistanceAt(0, -9) == 1, "intensité");
         check(Program.mmss(65).equals("1:05"), "mmss");
+        check(p.estimatedWatts(0, 0) == fr.domyos.test.Protocol.estimateWatts(3, 70)
+              && p.estimatedWatts(1, 0) == fr.domyos.test.Protocol.estimateWatts(8, Program.FREE_RPM), "puissance estimée");
+        check(p.estimatedKcal(2) > p.estimatedKcal(0) && p.estimatedKcal(0) > 0, "énergie estimée");
         check(fails("16;1:00;80") && fails("5;0;80") && fails("5;1:00") && fails("x;1:00;80") && fails("# vide"), "erreurs");
         check(Program.parse("```text\n# Nom : IA\n5;1:00;80\n```").name.equals("IA"), "bloc ``` d'une IA");
         check(Program.parse("# Nombre de séries : 2\n5;60;80").name.equals("Programme"), "pas un nom");

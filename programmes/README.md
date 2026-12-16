@@ -79,12 +79,31 @@ Deux programmes prêts à l'emploi sont dans ce dossier : [debutant-20min.txt](d
 
 Il s'ouvre au démarrage (**← Retour** pour revenir à l'écran principal, **Voir le programme** pour y retourner ; le programme continue) :
 
-- **Progression** : le temps écoulé / total et le profil du programme (une barre par étape, hauteur = résistance) :
-  étapes passées en gris, étape en cours en violet vif, étapes à venir en violet atténué, trait blanc = maintenant ;
+- **Progression** : temps effectué / total et un graphique détaillé :
+  - axe du bas = **temps** (graduations en minutes), axe gauche = **résistance** (0 à 15) ;
+  - une barre par étape avec son niveau écrit dessus : passées en gris, en cours en violet vif, à venir en violet atténué ;
+  - **puissance prévue** en pointillés orange et **puissance réelle** en trait orange plein (axe droit, en watts) ;
+  - trait blanc = maintenant ;
 - **Étape en cours** : numéro, texte, **résistance**, **temps restant dans l'étape** avec sa barre, et l'étape suivante ;
 - **Rythme** : la grande consigne, votre cadence et l'objectif ;
-- **Intensité** et les valeurs en direct (puissance, vitesse, résistance lue, cardio) ;
-- **■ Arrêter le programme**.
+- **⏸ Pause / ▶ Reprendre** et **■ Arrêter** ;
+- **Détails de la séance** : temps effectué et restant, puissance prévue pour l'étape, puissance actuelle et moyenne,
+  énergie faite / prévue (kcal), cadence, vitesse, résistance lue sur la console, cardio,
+  **% du temps dans le bon rythme**, nombre et durée des pauses ;
+- **Intensité** (voir plus bas) ;
+- **Liste des étapes** : n°, texte, durée, résistance, rpm et watts prévus ; l'étape en cours est encadrée.
+
+La puissance est **estimée** à partir de la résistance et de la cadence (la console du vélo 500 ne la mesure pas).
+Pour une étape « rythme libre », l'estimation prévue suppose 75 tr/min.
+
+### Pause
+
+- **⏸ Pause** fige le programme (temps et étape) ; **▶ Reprendre** le relance.
+- **Pause automatique** : si vous ne pédalez plus pendant **5 secondes** (ou si le vélo n'envoie plus de données),
+  le programme se met en pause avec un bip, et **reprend tout seul** dès que vous pédalez.
+  Au démarrage, si le vélo est connecté et que vous ne pédalez pas encore, le programme démarre directement en pause
+  et attend que vous commenciez. (Sans vélo connecté, il n'y a pas de pause automatique : le programme suit l'horloge.)
+- Une pause manuelle ne reprend pas toute seule : il faut appuyer sur **▶ Reprendre**.
 
 La résistance change **toute seule** au début de chaque étape, avec un **bip**.
 La consigne de rythme compare votre cadence au rpm conseillé, avec **3 tr/min** de marge :
@@ -107,7 +126,7 @@ L'intensité revient à 0 quand on charge un autre programme.
 Autres règles :
 
 - les boutons **−** / **+** de la carte Résistance changent seulement l'étape en cours, jusqu'à l'étape suivante ;
-- **■ Arrêter le programme** l'arrête (la connexion au vélo reste active). Il n'y a pas de pause.
+- **■ Arrêter** arrête le programme (la connexion au vélo reste active).
 
 ## 6. Si le programme est refusé
 

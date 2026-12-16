@@ -48,6 +48,10 @@ final class Updater {
                 }
                 if (apk == null) throw new Exception("pas d'APK dans la version " + latest);
                 String url = apk, notes = rel.optString("body", "");
+                if (!manual) {  // au démarrage : on signale seulement, sans boîte de dialogue
+                    a.runOnUiThread(() -> a.onUpdateAvailable(latest));
+                    return;
+                }
                 a.runOnUiThread(() -> new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                         .setTitle("Version " + latest + " disponible")
                         .setMessage((notes.isEmpty() ? "" : notes + "\n\n") + "Version installée : " + current)

@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
     // interface
     private TextView statusDot, statusText, statusDetail, errorText, resTargetLabel, logView, progInfo, progHint;
     private LinearLayout errorBanner, details;
-    private Button connectBtn, detailsBtn, progBtn;
+    private Button connectBtn, detailsBtn, progBtn, updateBtn;
     private CheckBox updateDisplay;
     private Ui.ResistanceBar resBar;
     private Ui.LiveChart chart;
@@ -180,6 +180,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
         pl.leftMargin = Ui.dp(12);
         header.addView(pill, pl);
+        header.addView(new View(this), weight(1, 0, 0));
+        updateBtn = flatButton("⟳ Mise à jour", Ui.SURFACE);
+        updateBtn.setTextSize(12);
+        updateBtn.setTextColor(Ui.MUTED);
+        updateBtn.setOnClickListener(v -> Updater.checkInBackground(this, true));
+        header.addView(updateBtn, new LinearLayout.LayoutParams(-2, Ui.dp(40)));
         root.addView(header);
 
         statusDetail = text("", 12, Ui.MUTED, false);
@@ -363,6 +369,14 @@ public class MainActivity extends Activity {
     /** Détail de ce qui se passe (sous la pastille) + journal. */
     private void setStatus(String s) { ui.post(() -> statusDetail.setText(s)); log("ÉTAT : " + s); }
 
+    /** Vérification au démarrage : une version plus récente existe, le bouton du haut le signale. */
+    void onUpdateAvailable(int version) {
+        updateBtn.setText("⬇ Version " + version);
+        updateBtn.setTextColor(Ui.TEXT);
+        updateBtn.setBackground(Ui.box(Ui.PRIMARY, 0, 8));
+        setStatus("Nouvelle version " + version + " disponible : appuyez sur le bouton bleu en haut");
+    }
+
     /** Message de la mise à jour (appelable depuis tout fil). */
     void notice(String s) { setStatus(s); }
 
@@ -479,8 +493,14 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- programmes d'entraînement
     private static final int PICK_PROGRAM = 42;
     private Program program;
-    private long progStart;  // 0 = programme arrêté
+    private boolean progRunning, progPaused, progAutoPaused;
+    private double progElapsed;            // secondes de programme effectuées (sans les pauses)
+    private long progLastTick, idleSince;  // horloge du dernier passage ; début de l'arrêt de pédalage (0 = pédale)
     private int progStep = -1;
+    // statistiques de la séance programme
+    private double progWattsSum, progPausedS;
+    private int progWattsN, progRhythmTicks, progGoodTicks, progPauses;
+    private volatile long lastDataMs;
     private android.media.ToneGenerator tone;
 
     private void pickProgram() {
@@ -514,7 +534,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadProgram(String text) {
-        if (progStart != 0) stopProgram("Programme précédent arrêté");
+        if (progRunning) stopProgram("Programme précédent arrêté");
         try {
             program = Program.parse(text);
             setOffset(0);
@@ -530,16 +550,25 @@ public class MainActivity extends Activity {
         if (program == null) return;
         Program.Step s = program.steps.get(0);
         progInfo.setText(program.name + " — " + program.steps.size() + " étapes, "
-                + Program.mmss(program.totalSeconds()) + "\n1re étape : résistance " + program.resistanceAt(0, progOffset)
+                + Program.mmss(program.totalSeconds()) + ", ≈ " + program.estimatedKcal(progOffset) + " kcal"
+                + "\n1re étape : résistance " + program.resistanceAt(0, progOffset)
                 + ", " + Program.mmss(s.seconds) + (s.rpm > 0 ? ", " + s.rpm + " tr/min" : ""));
     }
 
     /** Démarrer, ou si le programme tourne déjà : afficher son écran. */
     private void toggleProgram() {
-        if (progStart != 0) { showProgramView(true); return; }
+        if (progRunning) { showProgramView(true); return; }
         if (program == null) { progInfo.setText("Chargez d'abord un programme (Fichier ou Coller)"); return; }
-        progStart = System.currentTimeMillis();
+        progRunning = true;
+        progPaused = progAutoPaused = false;
+        progElapsed = progWattsSum = progPausedS = 0;
+        progWattsN = progRhythmTicks = progGoodTicks = progPauses = 0;
+        progLastTick = System.currentTimeMillis();
+        idleSince = progLastTick - Program.AUTO_PAUSE_MS;  // sans pédalage au départ : pause auto immédiate
         progStep = -1;
+        pvChart.power.clear();
+        pvPauseBtn.setText("⏸ Pause");
+        pvPauseBtn.setBackground(Ui.box(Ui.SURFACE, 0, 8));
         progBtn.setText("Voir le programme");
         log("PROGRAMME démarré : " + program.name + ", intensité " + offsetText());
         showProgramView(true);
@@ -547,7 +576,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopProgram(String msg) {
-        progStart = 0;
+        progRunning = progPaused = false;
         ui.removeCallbacks(progTick);
         progBtn.setText("▶ Démarrer");
         progHint.setText("");
@@ -557,7 +586,33 @@ public class MainActivity extends Activity {
         pvRpm.setText("");
         pvNext.setText("");
         pvStopBtn.setVisibility(View.GONE);
-        log("PROGRAMME : " + msg);
+        pvPauseBtn.setVisibility(View.GONE);
+        log("PROGRAMME : " + msg + " (" + Program.mmss((int) progElapsed) + " effectuées, " + progPauses + " pause(s))");
+    }
+
+    /** manual = bouton Pause ; sinon pause automatique (reprend toute seule quand on pédale). */
+    private void pauseProgram(boolean manual, String why) {
+        if (!progRunning || progPaused) return;
+        progPaused = true;
+        progAutoPaused = !manual;
+        progPauses++;
+        pvPauseBtn.setText("▶ Reprendre");
+        pvPauseBtn.setBackground(Ui.box(Ui.PRIMARY, 0, 8));
+        log("PROGRAMME en pause : " + why);
+        beep();
+        progTick.run();  // affichage immédiat
+    }
+
+    private void resumeProgram(String why) {
+        if (!progRunning || !progPaused) return;
+        progPaused = progAutoPaused = false;
+        idleSince = 0;
+        progLastTick = System.currentTimeMillis();
+        pvPauseBtn.setText("⏸ Pause");
+        pvPauseBtn.setBackground(Ui.box(Ui.SURFACE, 0, 8));
+        if (progStep >= 0) setTarget(program.resistanceAt(progStep, progOffset));  // console rallumée ou −/+ pendant la pause
+        log("PROGRAMME reprise : " + why);
+        beep();
     }
 
     // --- intensité : décalage de résistance appliqué à toutes les étapes ---
@@ -569,9 +624,10 @@ public class MainActivity extends Activity {
     private void setOffset(int o) {
         progOffset = Math.max(-(Protocol.MAX_RESISTANCE - 1), Math.min(Protocol.MAX_RESISTANCE - 1, o));
         for (TextView l : offsetLabels) l.setText(offsetText());
-        pvProfile.offset = progOffset;
-        pvProfile.invalidate();
-        if (progStart != 0 && progStep >= 0) {  // en cours : la nouvelle résistance s'applique tout de suite
+        pvChart.offset = progOffset;
+        pvChart.invalidate();
+        buildStepList();
+        if (progRunning && progStep >= 0) {  // en cours : la nouvelle résistance s'applique tout de suite
             setTarget(program.resistanceAt(progStep, progOffset));
             log("PROGRAMME intensité " + offsetText() + " -> résistance " + target);
         } else {
@@ -601,10 +657,24 @@ public class MainActivity extends Activity {
 
     // --- écran dédié au programme ---
     private View programView;
-    private TextView pvName, pvTime, pvStep, pvRes, pvStepLeft, pvHint, pvRpm, pvNext, pvLive;
+    private TextView pvName, pvTime, pvStep, pvRes, pvStepLeft, pvHint, pvRpm, pvNext;
+    private TextView sElapsed, sLeft, sTargetW, sNowW, sAvgW, sKcal, sRhythm, sPauses, sCadence, sSpeed, sHeart, sResRead;
+    private LinearLayout pvSteps;
+    private final java.util.List<TextView> stepRows = new java.util.ArrayList<>();
     private android.widget.ProgressBar pvStepBar;
-    private Ui.ProgramProfile pvProfile;
-    private Button pvStopBtn;
+    private Ui.ProgramChart pvChart;
+    private Button pvStopBtn, pvPauseBtn;
+
+    /** Ligne « libellé ........ valeur » d'une carte de statistiques ; renvoie la valeur à mettre à jour. */
+    private TextView statRow(LinearLayout parent, String label, int color) {
+        LinearLayout row = hbox();
+        row.setPadding(0, Ui.dp(3), 0, Ui.dp(3));
+        row.addView(text(label, 13, Ui.MUTED, false), weight(1, 0, 0));
+        TextView v = text("—", 15, color, true);
+        row.addView(v);
+        parent.addView(row);
+        return v;
+    }
 
     private View buildProgramView() {
         ScrollView sv = new ScrollView(this);
@@ -622,19 +692,26 @@ public class MainActivity extends Activity {
         pvName = text("", 16, Ui.TEXT, true);
         pvName.setPadding(Ui.dp(12), 0, 0, 0);
         top.addView(pvName, weight(1, 0, 0));
-        root.addView(top);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.bottomMargin = Ui.dp(10);
+        root.addView(top, tl);
 
-        // progression globale
+        // graphique détaillé
         LinearLayout prog = card(root, 12);
         LinearLayout ph = hbox();
         ph.addView(text("PROGRESSION", 11, Ui.MUTED, true), weight(1, 0, 0));
         pvTime = text("", 13, Ui.TEXT, true);
         ph.addView(pvTime);
         prog.addView(ph);
-        pvProfile = new Ui.ProgramProfile(this);
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, Ui.dp(110));
+        pvChart = new Ui.ProgramChart(this);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, Ui.dp(230));
         pl.topMargin = Ui.dp(6);
-        prog.addView(pvProfile, pl);
+        prog.addView(pvChart, pl);
+        LinearLayout legend = hbox();
+        legend.setPadding(0, Ui.dp(6), 0, 0);
+        legend.addView(text("▮ résistance (gauche)  ", 11, Ui.RES, true));
+        legend.addView(text("┄ W prévus  ─ W réels (droite)", 11, Ui.WATTS, true));
+        prog.addView(legend);
 
         // étape en cours
         LinearLayout step = card(root, 14);
@@ -675,27 +752,90 @@ public class MainActivity extends Activity {
         pvRpm.setGravity(Gravity.CENTER);
         rhythm.addView(pvRpm);
 
-        // intensité + valeurs en direct
+        // pause / arrêt
+        LinearLayout ctrl = hbox();
+        pvPauseBtn = flatButton("⏸ Pause", Ui.SURFACE);
+        pvPauseBtn.setOnClickListener(v -> {
+            if (progPaused) resumeProgram("bouton Reprendre"); else pauseProgram(true, "bouton Pause");
+        });
+        ctrl.addView(pvPauseBtn, new LinearLayout.LayoutParams(0, Ui.dp(52), 1));
+        pvStopBtn = flatButton("■ Arrêter", Ui.DANGER);
+        pvStopBtn.setOnClickListener(v -> stopProgram("Programme arrêté"));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, Ui.dp(52), 1);
+        sl.leftMargin = Ui.dp(8);
+        ctrl.addView(pvStopBtn, sl);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        cl.bottomMargin = Ui.dp(10);
+        root.addView(ctrl, cl);
+
+        // détails chiffrés
+        LinearLayout stats = card(root, 14);
+        stats.addView(text("DÉTAILS DE LA SÉANCE", 11, Ui.MUTED, true));
+        sElapsed = statRow(stats, "Temps effectué", Ui.TEXT);
+        sLeft = statRow(stats, "Temps restant", Ui.TEXT);
+        sTargetW = statRow(stats, "Puissance prévue (étape, au rpm conseillé)", Ui.WATTS);
+        sNowW = statRow(stats, "Puissance actuelle (estimée)", Ui.WATTS);
+        sAvgW = statRow(stats, "Puissance moyenne du programme", Ui.WATTS);
+        sKcal = statRow(stats, "Énergie : faite / prévue", Ui.TEXT);
+        sCadence = statRow(stats, "Cadence", Ui.CADENCE);
+        sSpeed = statRow(stats, "Vitesse", Ui.SPEED);
+        sResRead = statRow(stats, "Résistance lue sur la console", Ui.RES);
+        sHeart = statRow(stats, "Cardio", Ui.HEART);
+        sRhythm = statRow(stats, "Temps dans le bon rythme", Ui.OK);
+        sPauses = statRow(stats, "Pauses", Ui.TEXT);
+
+        // intensité
         LinearLayout inten = card(root, 12);
         inten.addView(offsetRow());
-        pvLive = text("", 13, Ui.MUTED, false);
-        pvLive.setPadding(0, Ui.dp(8), 0, 0);
-        inten.addView(pvLive);
 
-        pvStopBtn = flatButton("■ Arrêter le programme", Ui.DANGER);
-        pvStopBtn.setOnClickListener(v -> stopProgram("Programme arrêté"));
-        root.addView(pvStopBtn, new LinearLayout.LayoutParams(-1, Ui.dp(52)));
+        // liste des étapes
+        LinearLayout list = card(root, 12);
+        list.addView(text("ÉTAPES  (n° · texte · durée · résistance · rpm · W prévus)", 11, Ui.MUTED, true));
+        pvSteps = new LinearLayout(this);
+        pvSteps.setOrientation(LinearLayout.VERTICAL);
+        list.addView(pvSteps);
+
         sv.setVisibility(View.GONE);
         return sv;
+    }
+
+    /** (Re)construit la liste des étapes avec l'intensité actuelle. */
+    private void buildStepList() {
+        pvSteps.removeAllViews();
+        stepRows.clear();
+        if (program == null) return;
+        for (int i = 0; i < program.steps.size(); i++) {
+            Program.Step s = program.steps.get(i);
+            String label = s.label.length() > 16 ? s.label.substring(0, 15) + "…" : s.label;
+            TextView row = text(String.format(Locale.FRANCE, "%2d  %-16s %5s  R%-2d %4s  %3d W", i + 1, label,
+                    Program.mmss(s.seconds), program.resistanceAt(i, progOffset),
+                    s.rpm > 0 ? "" + s.rpm : "libre", program.estimatedWatts(i, progOffset)), 12, Ui.MUTED, false);
+            row.setTypeface(Typeface.MONOSPACE);
+            row.setPadding(Ui.dp(6), Ui.dp(3), Ui.dp(6), Ui.dp(3));
+            pvSteps.addView(row);
+            stepRows.add(row);
+        }
+        highlightStep(progStep);
+    }
+
+    private void highlightStep(int current) {
+        for (int i = 0; i < stepRows.size(); i++) {
+            TextView r = stepRows.get(i);
+            r.setTextColor(i == current ? Ui.TEXT : i < current ? Ui.DIM : Ui.MUTED);
+            r.setTypeface(Typeface.MONOSPACE, i == current ? Typeface.BOLD : Typeface.NORMAL);
+            r.setBackground(i == current ? Ui.box(Ui.RES_PAST, Ui.RES, 6) : null);
+        }
     }
 
     private void showProgramView(boolean show) {
         programView.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show && program != null) {
             pvName.setText(program.name);
-            pvProfile.program = program;
-            pvProfile.invalidate();
-            pvStopBtn.setVisibility(progStart != 0 ? View.VISIBLE : View.GONE);
+            pvChart.program = program;
+            pvChart.invalidate();
+            pvStopBtn.setVisibility(progRunning ? View.VISIBLE : View.GONE);
+            pvPauseBtn.setVisibility(progRunning ? View.VISIBLE : View.GONE);
+            if (stepRows.size() != program.steps.size()) buildStepList();
         }
     }
 
@@ -715,14 +855,35 @@ public class MainActivity extends Activity {
     private final Runnable progTick = new Runnable() {
         @Override
         public void run() {
-            if (progStart == 0 || program == null) return;
-            double tExact = (System.currentTimeMillis() - progStart) / 1000.0;
-            int t = (int) tExact;
+            ui.removeCallbacks(this);
+            if (!progRunning || program == null) return;
+            long now = System.currentTimeMillis();
+            Protocol.Data d = last;
+            boolean fresh = d != null && now - lastDataMs < Program.AUTO_PAUSE_MS;
+            boolean pedaling = fresh && d.cadence > 0 && d.speed > 0;  // les deux, au cas où l'un resterait figé
+
+            // pause automatique : seulement si le vélo a déjà envoyé des données (connecté)
+            if (d != null && !progPaused) {
+                if (pedaling) idleSince = 0;
+                else if (idleSince == 0) idleSince = now;
+                else if (now - idleSince >= Program.AUTO_PAUSE_MS) {
+                    pauseProgram(false, fresh ? "vous ne pédalez plus" : "plus de données du vélo");
+                    return;
+                }
+            }
+            if (progPaused && progAutoPaused && pedaling) resumeProgram("vous pédalez à nouveau");
+
+            double dt = Math.min(2, (now - progLastTick) / 1000.0);  // borne si le téléphone a dormi
+            progLastTick = now;
+            if (progPaused) progPausedS += dt; else progElapsed += dt;
+
+            int t = (int) progElapsed;
             int i = program.stepAt(t);
             if (i < 0) {
-                pvProfile.elapsed = program.totalSeconds();
-                pvProfile.invalidate();
+                pvChart.elapsed = program.totalSeconds();
+                pvChart.invalidate();
                 pvTime.setText(Program.mmss(program.totalSeconds()) + " / " + Program.mmss(program.totalSeconds()));
+                highlightStep(program.steps.size());
                 stopProgram("Programme terminé, bravo !");
                 beep();
                 return;
@@ -732,10 +893,25 @@ public class MainActivity extends Activity {
             if (i != progStep) {
                 progStep = i;
                 setTarget(res);
+                highlightStep(i);
                 log("PROGRAMME étape " + (i + 1) + " : résistance " + res + " (intensité " + offsetText() + "), "
                         + Program.mmss(s.seconds) + ", " + s.rpm + " tr/min " + s.label);
                 if (i > 0) beep();
             }
+
+            // statistiques (hors pause)
+            int h = 0;
+            if (!progPaused && fresh) {
+                progWattsSum += d.watts() * dt;
+                progWattsN++;
+                pvChart.power.add(new double[]{progElapsed, d.watts()});
+                if (s.rpm > 0) {
+                    h = Program.hint(s.rpm, d.cadence);
+                    progRhythmTicks++;
+                    if (h == 0) progGoodTicks++;
+                }
+            }
+
             int left = program.stepStart(i) + s.seconds - t;
             String next = i + 1 < program.steps.size()
                     ? "Ensuite : résistance " + program.resistanceAt(i + 1, progOffset)
@@ -749,26 +925,39 @@ public class MainActivity extends Activity {
                     + " · fin dans " + Program.mmss(program.totalSeconds() - t) + "\n" + next);
             // écran du programme
             pvTime.setText(Program.mmss(t) + " / " + Program.mmss(program.totalSeconds()));
-            pvProfile.elapsed = tExact;
-            pvProfile.invalidate();
+            pvChart.elapsed = progElapsed;
+            pvChart.invalidate();
             pvStep.setText(stepTitle);
             pvRes.setText("" + res);
             pvStepLeft.setText(Program.mmss(left));
-            pvStepBar.setProgress((int) (1000 * (tExact - program.stepStart(i)) / s.seconds));
+            pvStepBar.setProgress((int) (1000 * (progElapsed - program.stepStart(i)) / s.seconds));
             pvNext.setText(next);
 
-            Protocol.Data d = last;
-            pvLive.setText(d == null ? "En attente des données du vélo…"
-                    : "En direct : " + d.watts() + " W · " + String.format(Locale.FRANCE, "%.1f", d.speed) + " km/h · résistance lue "
-                      + d.resistance + (d.heart > 0 ? " · " + d.heart + " bpm" : ""));
+            sElapsed.setText(Program.mmss(t) + " (" + Math.round(100.0 * progElapsed / program.totalSeconds()) + " %)");
+            sLeft.setText(Program.mmss(program.totalSeconds() - t));
+            sTargetW.setText("≈ " + program.estimatedWatts(i, progOffset) + " W");
+            sNowW.setText(fresh ? d.watts() + " W" : "—");
+            sAvgW.setText(progElapsed >= 1 ? Math.round(progWattsSum / progElapsed) + " W" : "—");
+            sKcal.setText("≈ " + Math.round(progWattsSum / 1000) + " / " + program.estimatedKcal(progOffset) + " kcal");
+            sCadence.setText(fresh ? d.cadence + (s.rpm > 0 ? " / " + s.rpm : "") + " tr/min" : "—");
+            sSpeed.setText(fresh ? String.format(Locale.FRANCE, "%.1f km/h", d.speed) : "—");
+            sResRead.setText(fresh ? "" + d.resistance : "—");
+            sHeart.setText(fresh && d.heart > 0 ? d.heart + " bpm" : "—");
+            sRhythm.setText(progRhythmTicks > 0 ? Math.round(100.0 * progGoodTicks / progRhythmTicks) + " %" : "—");
+            sPauses.setText(progPauses + (progPauses > 0 ? " (" + Program.mmss((int) progPausedS) + ")" : ""));
+
             String hint, rpm;
             int color;
-            if (s.rpm == 0) {
-                hint = "Rythme libre"; rpm = d == null ? "" : d.cadence + " tr/min"; color = Ui.MUTED;
-            } else if (d == null) {
+            if (progPaused) {
+                hint = "⏸ EN PAUSE";
+                rpm = progAutoPaused ? "Reprend dès que vous pédalez" : "Appuyez sur Reprendre";
+                color = Ui.WARN;
+            } else if (s.rpm == 0) {
+                hint = "Rythme libre"; rpm = fresh ? d.cadence + " tr/min" : ""; color = Ui.MUTED;
+            } else if (!fresh) {
                 hint = "Visez " + s.rpm; rpm = "tr/min"; color = Ui.MUTED;
             } else {
-                int h = Program.hint(s.rpm, d.cadence);
+                h = Program.hint(s.rpm, d.cadence);
                 hint = h > 0 ? "▲ ACCÉLÈRE" : h < 0 ? "▼ RALENTIS" : "✔ BON RYTHME";
                 rpm = d.cadence + " tr/min · objectif " + s.rpm;
                 color = h > 0 ? Ui.WARN : h < 0 ? Ui.ERROR : Ui.OK;
@@ -964,6 +1153,7 @@ public class MainActivity extends Activity {
         Protocol.Data d = Protocol.parse(frame);
         if (d != null) {
             last = d;
+            lastDataMs = System.currentTimeMillis();
             show(d);
             if (!d.button.isEmpty()) log("Bouton console : " + d.button);
             if (packets % 20 == 0) log("Lu : " + d.speed + " km/h, " + d.cadence + " tr/min, résistance "

@@ -15,6 +15,8 @@ import java.util.List;
  */
 public final class Program {
     public static final int RPM_TOLERANCE = 3;
+    public static final int FREE_RPM = 75;           // cadence supposée pour estimer la puissance d'une étape « rythme libre »
+    public static final long AUTO_PAUSE_MS = 5000;   // pause auto après 5 s sans pédaler
 
     public static final class Step {
         public final int resistance, seconds, rpm;
@@ -81,6 +83,19 @@ public final class Program {
     /** Résistance de l'étape i avec le réglage d'intensité (décalage −/+ sur tout le programme), bornée à 1-15. */
     public int resistanceAt(int i, int offset) {
         return Math.max(1, Math.min(Protocol.MAX_RESISTANCE, steps.get(i).resistance + offset));
+    }
+
+    /** Puissance estimée de l'étape i si l'on tient le rpm conseillé. */
+    public int estimatedWatts(int i, int offset) {
+        int rpm = steps.get(i).rpm > 0 ? steps.get(i).rpm : FREE_RPM;
+        return Protocol.estimateWatts(resistanceAt(i, offset), rpm);
+    }
+
+    /** Énergie estimée du programme en kcal (1 kJ de travail sur vélo ≈ 1 kcal dépensée). */
+    public int estimatedKcal(int offset) {
+        double kj = 0;
+        for (int i = 0; i < steps.size(); i++) kj += estimatedWatts(i, offset) * steps.get(i).seconds / 1000.0;
+        return (int) Math.round(kj);
     }
 
     /** Secondes écoulées avant le début de l'étape i. */

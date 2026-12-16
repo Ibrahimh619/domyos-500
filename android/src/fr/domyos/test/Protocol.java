@@ -87,9 +87,14 @@ public final class Protocol {
         public String button;
         public int watts() {
             if (consoleWatts > 0 && consoleWatts != 0xFFFF) return consoleWatts;
-            if (cadence <= 0) return 0;
-            return (int) Math.round((10.39 + 1.45 * (resistance - 1)) * Math.exp(0.028 * cadence));
+            return estimateWatts(resistance, cadence);
         }
+    }
+
+    /** Puissance estimée (la console du vélo 500 envoie 0 W) : profil qdomyos-zwift. */
+    public static int estimateWatts(int resistance, int cadence) {
+        if (cadence <= 0) return 0;
+        return (int) Math.round((10.39 + 1.45 * (resistance - 1)) * Math.exp(0.028 * cadence));
     }
 
     public static Data parse(byte[] p) {

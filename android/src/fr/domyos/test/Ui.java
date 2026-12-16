@@ -71,38 +71,123 @@ final class Ui {
         }
     }
 
-    /** Profil du programme : une barre par étape (largeur = durée, hauteur = résistance) et un trait « maintenant ». */
-    static final class ProgramProfile extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /**
+     * Graphique du programme : résistance de chaque étape (barres, axe gauche 1-15), puissance prévue
+     * (pointillés) et puissance réelle (trait plein) sur l'axe droit, temps en bas, trait blanc = maintenant.
+     */
+    static final class ProgramChart extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
+                line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
         Program program;
         int offset;
-        double elapsed;  // secondes depuis le début du programme
+        double elapsed;                                            // secondes de programme écoulées (hors pauses)
+        final java.util.List<double[]> power = new java.util.ArrayList<>();  // {t, watts réels}
 
-        ProgramProfile(Context c) {
+        ProgramChart(Context c) {
             super(c);
             setBackground(box(CHART_BG, BORDER, 8));
+            text.setTextSize(dp(10));
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeJoin(Paint.Join.ROUND);
         }
 
         @Override
         protected void onDraw(Canvas c) {
             if (program == null) return;
-            float pad = dp(6), w = getWidth() - 2 * pad, h = getHeight() - 2 * pad;
-            double total = program.totalSeconds(), t0 = 0;
-            for (int i = 0; i < program.steps.size(); i++) {
+            float padL = dp(28), padR = dp(34), padT = dp(12), padB = dp(22);
+            float w = getWidth() - padL - padR, h = getHeight() - padT - padB, bottom = padT + h;
+            double total = program.totalSeconds();
+            int n = program.steps.size(), max = Protocol.MAX_RESISTANCE;
+
+            // échelle de puissance (axe droit)
+            int wMax = 0;
+            for (int i = 0; i < n; i++) wMax = Math.max(wMax, program.estimatedWatts(i, offset));
+            for (double[] p : power) wMax = Math.max(wMax, (int) p[1]);
+            int wTop = Math.max(100, (int) Math.ceil(wMax * 1.1 / 50) * 50);
+
+            // grille horizontale + niveaux de résistance (gauche) et watts (droite)
+            paint.setColor(GRID);
+            for (int lvl = 0; lvl <= max; lvl += 5) {
+                float y = bottom - h * lvl / max;
+                c.drawRect(padL, y, padL + w, y + dp(1), paint);
+                text.setColor(RES);
+                text.setTextAlign(Paint.Align.RIGHT);
+                c.drawText(lvl == 0 ? "R" : "" + lvl, padL - dp(5), y + dp(4), text);
+                text.setColor(WATTS);
+                text.setTextAlign(Paint.Align.LEFT);
+                c.drawText("" + Math.round(wTop * lvl / (double) max), padL + w + dp(5), y + dp(4), text);
+            }
+
+            // graduations de temps
+            int stepMin = total <= 600 ? 1 : total <= 1800 ? 5 : total <= 3600 ? 10 : 15;
+            text.setColor(DIM);
+            text.setTextAlign(Paint.Align.CENTER);
+            for (int m = 0; m * 60 <= total; m += stepMin) {
+                float x = padL + (float) (m * 60 / total) * w;
+                paint.setColor(GRID);
+                c.drawRect(x, padT, x + dp(1), bottom, paint);
+                c.drawText(m == 0 ? "0" : m + " min", Math.max(padL + dp(8), Math.min(padL + w - dp(14), x)),
+                        getHeight() - dp(6), text);
+            }
+
+            // barres de résistance
+            double t0 = 0;
+            text.setTextAlign(Paint.Align.CENTER);
+            for (int i = 0; i < n; i++) {
                 double t1 = t0 + program.steps.get(i).seconds;
-                float x0 = pad + (float) (t0 / total) * w, x1 = pad + (float) (t1 / total) * w;
-                float top = pad + h * (1 - program.resistanceAt(i, offset) / (float) Protocol.MAX_RESISTANCE);
+                float x0 = padL + (float) (t0 / total) * w, x1 = padL + (float) (t1 / total) * w;
+                int lvl = program.resistanceAt(i, offset);
+                float top = bottom - h * lvl / max;
                 boolean current = elapsed >= t0 && elapsed < t1;
-                paint.setColor(current ? RES : elapsed >= t1 ? DIM : RES_NEXT);
-                c.drawRect(x0, top, Math.max(x0 + 1, x1 - dp(1)), pad + h, paint);
+                paint.setColor(current ? RES : elapsed >= t1 ? RES_PAST : RES_NEXT);
+                c.drawRect(x0, top, Math.max(x0 + 1, x1 - dp(1)), bottom, paint);
+                if (x1 - x0 >= dp(16)) {  // numéro du niveau sur les barres assez larges
+                    text.setColor(current ? BG : TEXT);
+                    c.drawText("" + lvl, (x0 + x1) / 2, top + dp(12), text);
+                }
                 t0 = t1;
             }
-            float x = pad + (float) Math.min(1, elapsed / total) * w;
+
+            // puissance prévue (marches en pointillés)
+            path.reset();
+            t0 = 0;
+            for (int i = 0; i < n; i++) {
+                double t1 = t0 + program.steps.get(i).seconds;
+                float y = bottom - h * (float) Math.min(1, program.estimatedWatts(i, offset) / (double) wTop);
+                float x0 = padL + (float) (t0 / total) * w, x1 = padL + (float) (t1 / total) * w;
+                if (i == 0) path.moveTo(x0, y); else path.lineTo(x0, y);
+                path.lineTo(x1, y);
+                t0 = t1;
+            }
+            line.setColor(WATTS);
+            line.setAlpha(150);
+            line.setStrokeWidth(dp(1.5f));
+            line.setPathEffect(new DashPathEffect(new float[]{dp(4), dp(3)}, 0));
+            c.drawPath(path, line);
+
+            // puissance réelle
+            if (power.size() > 1) {
+                path.reset();
+                for (int k = 0; k < power.size(); k++) {
+                    float x = padL + (float) Math.min(1, power.get(k)[0] / total) * w;
+                    float y = bottom - h * (float) Math.min(1, power.get(k)[1] / wTop);
+                    if (k == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                }
+                line.setAlpha(255);
+                line.setStrokeWidth(dp(2));
+                line.setPathEffect(null);
+                c.drawPath(path, line);
+            }
+
+            // maintenant
+            float x = padL + (float) Math.min(1, elapsed / total) * w;
             paint.setColor(TEXT);
-            c.drawRect(x - dp(1), pad, x + dp(1), pad + h, paint);
+            c.drawRect(x - dp(1), padT, x + dp(1), bottom, paint);
         }
     }
 
+    static final int RES_PAST = 0xFF34304A;  // étapes passées
     static final int RES_NEXT = 0xFF5B4677;  // étapes à venir (violet atténué)
 
     /** Graphique des 2 dernières minutes : puissance (gauche) et cadence (droite). */

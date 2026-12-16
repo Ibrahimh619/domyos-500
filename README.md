@@ -13,7 +13,8 @@ Même interface que le logiciel Windows, plus les programmes d'entraînement (vo
 
 ### Mises à jour
 
-L'appli vérifie au démarrage la dernière version publiée sur GitHub (`Détails > Mettre à jour` pour forcer).
+L'appli vérifie au démarrage la dernière version publiée sur GitHub : le bouton **⟳ Mise à jour** en haut devient bleu
+(« ⬇ Version N ») quand une nouvelle version existe. Appuyer dessus pour vérifier et installer.
 Pour publier une nouvelle version depuis le PC :
 
 ```powershell
