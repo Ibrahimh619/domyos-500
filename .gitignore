@@ -1,0 +1,13 @@
+# Jamais publié : APK de Decathlon, photos, journaux personnels, clé de signature
+E Connected.apk
+*.jpeg
+*.jpg
+journal-*.txt
+android/debug.keystore
+
+# Fichiers générés
+android/build/
+windows/build/
+windows/dist/
+windows/build.log
+__pycache__/

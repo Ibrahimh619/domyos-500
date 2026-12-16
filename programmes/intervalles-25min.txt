@@ -1,0 +1,15 @@
+# Nom : Intervalles 25 min
+# résistance (1-15) ; durée (mm:ss) ; rpm conseillé (0 = libre) ; texte
+3 ; 5:00 ; 75 ; Échauffement
+9 ; 0:45 ; 95 ; Sprint 1
+3 ; 1:15 ; 70 ; Récup
+9 ; 0:45 ; 95 ; Sprint 2
+3 ; 1:15 ; 70 ; Récup
+10 ; 0:45 ; 95 ; Sprint 3
+3 ; 1:15 ; 70 ; Récup
+10 ; 0:45 ; 95 ; Sprint 4
+3 ; 1:15 ; 70 ; Récup
+12 ; 2:00 ; 65 ; Grosse côte assise
+4 ; 3:00 ; 80 ; Récup active
+6 ; 3:00 ; 85 ; Tempo
+2 ; 4:00 ; 60 ; Retour au calme

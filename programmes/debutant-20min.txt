@@ -1,0 +1,9 @@
+# Nom : Débutant 20 min
+# résistance (1-15) ; durée (mm:ss) ; rpm conseillé (0 = libre) ; texte
+3 ; 4:00 ; 70 ; Échauffement tranquille
+5 ; 3:00 ; 80 ; Rythme régulier
+7 ; 2:00 ; 75 ; Petite côte
+5 ; 3:00 ; 85 ; On relance
+8 ; 2:00 ; 70 ; Côte plus dure
+4 ; 3:00 ; 80 ; Récupération active
+2 ; 3:00 ; 60 ; Retour au calme
